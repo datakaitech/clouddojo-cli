@@ -87,6 +87,47 @@ Auto-install might take a while (because patience is a virtue nobody asked for).
 
 We’re *“working hard”* on the setup script… but if you want to help, contributions are welcome. No pressure. Seriously.
 
+## 🍎 macOS Installation (Intel & Apple Silicon)
+
+CloudDojo supports macOS on both **Apple Silicon** (`arm64`) and **Intel** (`x86_64`) Macs. The setup script detects your OS and CPU architecture, then downloads the matching native `kubectl` and `minikube` binaries (`darwin/arm64` or `darwin/amd64`). All Python dependencies are pure Python and require no macOS-specific packages.
+
+### Prerequisites
+- **Python 3.8+** — `brew install python` (or the [python.org macOS installer](https://www.python.org/downloads/macos/))
+- **Homebrew** — used by `clouddojo setup` to install Docker Desktop
+  - **Apple Silicon:** Homebrew lives in `/opt/homebrew`; make sure it is on your `PATH`:
+    ```bash
+    eval "$(/opt/homebrew/bin/brew shellenv)"
+    ```
+  - **Intel:** Homebrew lives in `/usr/local`
+- **Docker runtime** — [Docker Desktop](https://www.docker.com/products/docker-desktop/) (recommended), or Colima/OrbStack. Start it before running scenarios.
+- **kubectl & minikube** — installed automatically by `clouddojo setup`, or via Homebrew:
+  ```bash
+  brew install kubectl minikube
+  ```
+
+### Install & Run
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install clouddojo
+clouddojo setup   # choose [1] Auto Install, or install the tools manually first
+clouddojo dojo
+```
+
+When `clouddojo setup` installs Docker on macOS, it runs `brew install --cask docker`. The cask installs Docker Desktop but does not launch it — open **Docker.app** once (or run `open -a Docker`) and wait until it is running before starting scenarios.
+
+### Docker & Container Notes
+- **Apple Silicon:** Docker Desktop runs `arm64` containers natively. The bundled scenario Dockerfiles use `nginx:alpine` and `ubuntu:22.04`, which are published as multi-architecture images and run without emulation. If you use an `amd64`-only image, enable **Settings → General → Use Rosetta for x86_64/amd64 emulation** in Docker Desktop (or pass `--platform linux/amd64`).
+- **Intel Macs:** Docker Desktop runs `amd64` containers natively.
+- Check which architecture your Docker daemon is using:
+  ```bash
+  docker info --format '{{.Architecture}}'   # aarch64 on Apple Silicon, x86_64 on Intel
+  ```
+- **Kubernetes scenarios:** run `minikube start` after Docker is running; it uses Docker Desktop as its driver. If you use Colima or OrbStack, confirm the active Docker context with `docker context ls`.
+- **Linux system scenarios:** scenarios such as `cron-job-broken` expect Linux host tooling (`systemd`, the `cron`/`crond` service). On macOS, use the Docker and Kubernetes scenarios.
+- If `minikube` or scenario containers fail to start, increase Docker Desktop's memory limit under **Settings → Resources**.
+
+> macOS platform detection, architecture-specific download URLs, and Docker cask handling are covered by unit tests in `tests/test_setup_platform.py` (installer commands are mocked). The Docker scenarios themselves still require a running Docker daemon.
 
 ## 🆘 Need Help? (Because even heroes ask for directions)
 
