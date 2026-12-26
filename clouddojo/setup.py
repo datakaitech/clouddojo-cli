@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Auto Setup Script for Docker, kubectl, Minikube
-Supports: Ubuntu / Debian / Fedora / RHEL / CentOS / macOS (with Homebrew)
+Supports: Ubuntu / Debian / Fedora / RHEL / CentOS / macOS (Intel and Apple Silicon, with Homebrew)
 """
 
 import subprocess
@@ -30,6 +30,29 @@ class SetupManager:
         self.arch = platform.machine().lower()
         self.distro = self._detect_distro() if self.os_type == "linux" else None
         self.verbose = False
+
+    @property
+    def is_macos(self) -> bool:
+        """Whether CloudDojo is running on macOS."""
+        return self.os_type == "darwin"
+
+    @property
+    def is_apple_silicon(self) -> bool:
+        """Whether CloudDojo is running on an Apple Silicon (arm64) Mac."""
+        return self.is_macos and self._normalized_arch() == "arm64"
+
+    def _normalized_arch(self) -> str:
+        """Map platform.machine() values to the arch names used by kubectl/minikube releases."""
+        if self.arch in ("x86_64", "amd64"):
+            return "amd64"
+        if self.arch in ("arm64", "aarch64"):
+            return "arm64"
+        return self.arch
+
+    def _download_platform(self) -> Tuple[str, str]:
+        """Return the (os, arch) tags used in kubectl and minikube download URLs."""
+        os_tag = "darwin" if self.is_macos else "linux"
+        return os_tag, self._normalized_arch()
 
     def _detect_distro(self) -> str:
         """Detect Linux distribution with fallback methods."""
@@ -274,9 +297,22 @@ class SetupManager:
                     console.print(f"[red]Unsupported distro: {self.distro}[/red]")
                     return False
 
-            elif self.os_type == "darwin" and shutil.which("brew"):
+            elif self.is_macos:
+                if not shutil.which("brew"):
+                    console.print(
+                        "[yellow]Homebrew not found. Install Docker Desktop manually from "
+                        "https://www.docker.com/products/docker-desktop/[/yellow]"
+                    )
+                    return False
                 result = self._run(["brew", "install", "--cask", "docker"])
-                return result.returncode == 0
+                if result.returncode == 0:
+                    console.print(
+                        "[green]✓ Docker Desktop installed[/green]\n"
+                        "[yellow]Launch Docker Desktop once (e.g. `open -a Docker`) and wait until it is "
+                        "running before using Docker scenarios.[/yellow]"
+                    )
+                    return True
+                return False
 
         except subprocess.TimeoutExpired:
             console.print("[red]Docker installation timed out[/red]")
@@ -287,27 +323,30 @@ class SetupManager:
 
     def _install_kubectl_silent(self) -> bool:
         try:
-            arch = "amd64" if "x86_64" in self.arch else "arm64"
-            cp = self._run(["curl", "-L", "-s", "https://dl.k8s.io/release/stable.txt"])
+            os_tag, arch = self._download_platform()
+            cp = self._run(["curl", "-fsSL", "https://dl.k8s.io/release/stable.txt"])
             if cp.returncode != 0 or not cp.stdout:
                 return False
             version = cp.stdout.strip()
-            url = f"https://dl.k8s.io/release/{version}/bin/linux/{arch}/kubectl"
-            self._run(["curl", "-LO", url])
-            self._run(["chmod", "+x", "kubectl"])
-            self._run(["mv", "kubectl", "/usr/local/bin/kubectl"], sudo=True)
-            return True
+            url = f"https://dl.k8s.io/release/{version}/bin/{os_tag}/{arch}/kubectl"
+            if self._run(["curl", "-fLO", url]).returncode != 0:
+                return False
+            if self._run(["chmod", "+x", "kubectl"]).returncode != 0:
+                return False
+            return self._run(["mv", "kubectl", "/usr/local/bin/kubectl"], sudo=True).returncode == 0
         except Exception:
             return False
 
     def _install_minikube_silent(self) -> bool:
         try:
-            arch = "amd64" if "x86_64" in self.arch else "arm64"
-            url = f"https://storage.googleapis.com/minikube/releases/latest/minikube-linux-{arch}"
-            self._run(["curl", "-LO", url])
-            self._run(["install", f"minikube-linux-{arch}", "/usr/local/bin/minikube"], sudo=True)
-            self._run(["rm", f"minikube-linux-{arch}"])
-            return True
+            os_tag, arch = self._download_platform()
+            binary = f"minikube-{os_tag}-{arch}"
+            url = f"https://storage.googleapis.com/minikube/releases/latest/{binary}"
+            if self._run(["curl", "-fLO", url]).returncode != 0:
+                return False
+            install_cp = self._run(["install", binary, "/usr/local/bin/minikube"], sudo=True)
+            self._run(["rm", "-f", binary])
+            return install_cp.returncode == 0
         except Exception:
             return False
 
